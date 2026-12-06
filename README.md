@@ -9,6 +9,41 @@
 1. 關閉 Copilot App、CLI 等可能存取 `.copilot` 的程序，以降低資料庫備份不一致的風險。
 2. 按 `Win + R`，輸入 `%USERPROFILE%` 並按 Enter。在檔案總管中找到 `.copilot`；若看不到，請開啟「顯示隱藏項目」。
 3. **複製** `.copilot` 資料夾，貼到空間足夠的安全位置，例如加密外接磁碟上的備份資料夾。不要剪下原始資料夾，也不要把備份放在 `.copilot` 裡面。
+
+   或在 PowerShell 使用以下指令。先將 `$destination` 改成**尚不存在的完整路徑**，且不能在 `.copilot` 內，也不能透過連結指向其中：
+
+   ```powershell
+   $source = Join-Path $env:USERPROFILE '.copilot'
+   $destination = 'E:\CopilotBackup\.copilot'
+
+   if (-not (Test-Path -LiteralPath $source -PathType Container)) {
+       throw "找不到來源：$source"
+   }
+   if (Test-Path -LiteralPath $destination) {
+       throw "備份目的地已存在：$destination"
+   }
+
+   $sourcePath = [System.IO.Path]::GetFullPath($source).TrimEnd('\')
+   $destinationPath = [System.IO.Path]::GetFullPath($destination).TrimEnd('\')
+   if ($destinationPath.Equals($sourcePath, [StringComparison]::OrdinalIgnoreCase) -or
+       $destinationPath.StartsWith($sourcePath + '\', [StringComparison]::OrdinalIgnoreCase)) {
+       throw '備份目的地不能在 .copilot 內'
+   }
+
+   robocopy $sourcePath $destinationPath /E /XJ /R:2 /W:2
+   $exitCode = $LASTEXITCODE
+   if ($exitCode -ge 8) {
+       throw "Robocopy 未完成，代碼：$exitCode。請查看上方輸出。"
+   }
+   if ($exitCode -ge 4) {
+       Write-Warning "Robocopy 回傳 $exitCode，請檢查不一致的項目。"
+   } else {
+       Write-Host "複製結束：$destinationPath。請檢查上方輸出。"
+   }
+   ```
+
+   此指令使用 `/XJ` 排除符號連結和接合點，以避免複製時循環。**這些連結及其指向的內容不會被備份**；如有需要，請另行檢查並備份。預設也不會保留所有權限與擁有者資訊。
+
 4. 確認複製過程沒有報錯，並檢查備份資料夾的內容。如需壓縮，請對備份副本操作；壓縮工具可能忽略隱藏檔或連結，而一般 ZIP 不一定有加密。
 
 此資料夾可能包含對話、專案程式碼、工作樹、快取及 MCP 憑證等敏感資料，也可能佔用大量空間。建議加密保存，不要提交至 GitHub 或公開分享。
